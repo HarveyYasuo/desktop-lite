@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -uo pipefail
+: > /tmp/mcp_stop
+MYUID="$(id -u)"
+SOCK="${XDG_RUNTIME_DIR:-/run/user/$MYUID}/desktop-lite-hud.sock"
+
+hud_pids() {
+  pgrep -f '^([^ ]*/)?python[0-9.]* .*/hud\.py( |$)' || true
+}
+
+send_quit() {
+  [ -S "$SOCK" ] || return 1
+  /usr/bin/python3 - "$SOCK" >/dev/null 2>&1 <<'PY'
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(2)
+try:
+    s.connect(sys.argv[1])
+    s.sendall(b"quit\n")
+    data = s.recv(65536).decode("utf-8", "replace").strip()
+    obj = json.loads(data) if data else {}
+    ok = bool(obj.get("ok")) and obj.get("cmd") == "quit"
+except Exception:
+    ok = False
+finally:
+    try:
+        s.close()
+    except Exception:
+        pass
+sys.exit(0 if ok else 1)
+PY
+}
+
+QUIT_OK=0
+if send_quit; then
+  QUIT_OK=1
+fi
+
+for _ in $(seq 1 30); do
+  if [ ! -S "$SOCK" ] && [ -z "$(hud_pids)" ]; then
+    break
+  fi
+  sleep 0.1
+done
+
+PIDS="$(hud_pids)"
+if [ "$QUIT_OK" -ne 1 ] || [ -S "$SOCK" ] || [ -n "$PIDS" ]; then
+  if [ -n "$PIDS" ]; then
+    kill -TERM $PIDS 2>/dev/null || true
+  fi
+  for _ in $(seq 1 30); do
+    if [ ! -S "$SOCK" ] && [ -z "$(hud_pids)" ]; then
+      break
+    fi
+    sleep 0.1
+  done
+  PIDS="$(hud_pids)"
+  if [ -n "$PIDS" ]; then
+    kill -KILL $PIDS 2>/dev/null || true
+    sleep 0.2
+  fi
+  rm -f "$SOCK" 2>/dev/null || true
+  rm -rf /dev/shm/desktop-lite /dev/shm/desktop-lite-hud 2>/dev/null || true
+fi

@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+
+# Modelos locales de Whisper (descargar aparte)
+stt/models/*
+!stt/models/.gitkeep
+
+# Credenciales y secretos (nunca versionar)
+token.json
+.env
+.env.*
+*.pem
+*.key
+auth.json

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+MYUID="$(id -u)"
+SOCK="${XDG_RUNTIME_DIR:-/run/user/$MYUID}/desktop-lite-hud.sock"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+send_cmd() {
+  /usr/bin/python3 - "$SOCK" "$1" >/dev/null 2>&1 <<'PY'
+import socket, sys
+sock, cmd = sys.argv[1], sys.argv[2]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(2)
+s.connect(sock)
+s.sendall((cmd + "\n").encode())
+s.recv(65536)
+s.close()
+PY
+}
+
+if ! send_cmd ping; then
+  rm -f /tmp/mcp_stop /tmp/mcp_trigger_stop
+  setsid /usr/bin/python3 "$DIR/hud.py" </dev/null >/dev/null 2>&1 &
+  for _ in $(seq 1 80); do
+    if [ -S "$SOCK" ] && send_cmd ping; then
+      break
+    fi
+    sleep 0.1
+  done
+fi
+
+send_cmd ptt
